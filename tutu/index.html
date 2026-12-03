@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="light dark">
+<title>图涂 · 图片标注工具</title>
+<script>
+/* 首屏即确定主题，避免刷新时闪白 */
+(function () {
+  try {
+    var p = JSON.parse(localStorage.getItem('imgAnnotator.prefs.v1') || '{}');
+    var t = p.theme === 'light' || p.theme === 'dark' ? p.theme : 'auto';
+    var dark = t === 'dark' || (t !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  } catch (e) { document.documentElement.setAttribute('data-theme', 'light'); }
+})();
+</script>
+<!-- Microsoft Clarity 热力追踪 -->
+<script type="text/javascript">
+(function (c, l, a, r, i, t, y) {
+c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments) };
+t = l.createElement(r); t.async = 1; t.src = "https://www.clarity.ms/tag/" + i;
+y = l.getElementsByTagName(r)[0]; y.parentNode.insertBefore(t, y);
+})(window, document, "clarity", "script", "qk8jzgjvf7");
+</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M4 15l4-4 4 4 3-3 5 5"/><circle cx="9" cy="9" r="1.4"/></svg>
+      <span>图涂</span>
+    </div>
+    <div class="project-field">
+      <label for="projectName">项目</label>
+      <input id="projectName" type="text" maxlength="60" value="未命名项目" spellcheck="false">
+    </div>
+
+    <div class="top-actions">
+      <div class="top-group file-group" role="group" aria-label="文件操作">
+        <button class="btn" id="btnNew" title="新建项目 (Ctrl+N)">新建</button>
+        <button class="btn" id="btnImport" title="导入图片 (Ctrl+O)">导入</button>
+        <div class="dropdown top-dropdown">
+          <button class="btn menu-trigger" id="btnFileMenu" title="更多文件操作">
+            <span class="menu-full">文件</span><span class="menu-short">⋯</span><span class="caret">▾</span>
+          </button>
+          <div class="dropdown-menu" id="fileMenu">
+            <button class="btn menu-item" id="btnSnapshot" title="保存一份备份 (Ctrl+S)">保存快照</button>
+            <button class="btn menu-item" id="btnHistory" title="查看并恢复历史备份">历史备份</button>
+          </div>
+        </div>
+      </div>
+
+      <span class="top-sep"></span>
+
+      <div class="top-group history-group" role="group" aria-label="历史操作">
+        <button class="btn icon" id="btnUndo" title="撤销 (Ctrl+Z)">↶</button>
+        <button class="btn icon" id="btnRedo" title="重做 (Ctrl+Shift+Z)">↷</button>
+      </div>
+
+      <span class="top-sep"></span>
+
+      <div class="top-group view-group" role="group" aria-label="视图与画布设置">
+        <div class="dropdown top-dropdown">
+          <button class="btn menu-trigger" id="btnViewMenu" title="网格 / 缩略图 / 背景 / 全屏">
+            <span class="menu-full">视图</span><span class="menu-short">▤</span><span class="caret">▾</span>
+          </button>
+          <div class="dropdown-menu" id="viewMenu">
+            <button class="btn menu-item" id="btnGrid" title="网格吸附 (G)">网格吸附</button>
+            <button class="btn menu-item" id="btnMinimap" title="全画布缩略图 (M)">全画布缩略图</button>
+            <button class="btn menu-item" id="btnBg" title="画布背景与网格设置">画布背景 <span class="bg-chip" id="bgChip"></span></button>
+            <button class="btn menu-item" id="btnFullscreen" title="进入 / 退出全屏">全屏</button>
+          </div>
+        </div>
+      </div>
+
+      <span class="top-sep"></span>
+
+      <div class="top-group output-group" role="group" aria-label="主题与导出">
+        <button class="btn theme-btn" id="btnTheme" title="主题：跟随系统（点击切换 跟随系统 / 日间 / 夜间）">
+          <span class="theme-icon" id="themeIcon">◐</span><span class="theme-label" id="themeLabel">跟随系统</span>
+        </button>
+        <div class="dropdown">
+          <button class="btn primary" id="btnExport" title="导出标注结果">
+            <span class="export-label"><span class="export-full">导出图片</span><span class="export-short">导出</span></span> <span class="caret">▾</span>
+          </button>
+          <div class="dropdown-menu" id="exportMenu">
+            <button data-export="full">完整标注图（自动扩展 · 过大自动分片）</button>
+            <button data-export="view">当前视图（所见即所得）</button>
+            <div class="export-bg-row">
+              <span class="export-bg-label">导出背景</span>
+              <button class="exp-bg-chip active" data-export-bg="canvas" title="使用画布背景色">画布</button>
+              <button class="exp-bg-chip" data-export-bg="transparent" title="透明 PNG">透明</button>
+              <label class="custom-color" title="自定义导出背景色">
+                <input type="color" id="exportBgPicker" value="#ffffff" aria-label="自定义导出背景色">
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-popover" id="bgPopover">
+      <div class="setting-title">画布背景</div>
+      <div class="bg-swatches" id="bgSwatches">
+        <button class="swatch active" data-bg="#ffffff" style="--sw:#ffffff" title="白色"></button>
+        <button class="swatch" data-bg="#f1f3f5" style="--sw:#f1f3f5" title="浅灰"></button>
+        <button class="swatch" data-bg="#1f2937" style="--sw:#1f2937" title="深灰"></button>
+        <button class="swatch transparent" data-bg="transparent" title="透明"></button>
+      </div>
+      <label class="bg-custom">自定义 <input type="color" id="bgPicker" value="#ffffff"></label>
+      <div class="setting-title sub">网格吸附</div>
+      <label class="switch-row popover-switch">
+        <input type="checkbox" id="gridToggle">
+        <span class="switch"></span>
+        <span>拖动时吸附到网格</span>
+      </label>
+      <div class="grid-size-row">间距 <input type="number" id="gridSize" min="5" max="200" step="1" value="20"> px</div>
+      <div class="popover-foot">白板为无限工作区，内容不被边界裁剪。</div>
+    </div>
+  </header>
+
+  <div class="main">
+    <div class="toolbar" aria-label="工具栏">
+      <div class="tool-group" id="toolGroup">
+        <button class="tool" data-tool="hand" title="平移：拖动画面 / 按住空格拖动 (H)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-4.5a1.5 1.5 0 0 1 3 0V11m0-3.5a1.5 1.5 0 0 1 3 0V12m0-3a1.5 1.5 0 0 1 3 0v5c0 4-2.5 7-6.5 7H11c-2.8 0-4.7-1.5-6-4l-1.6-3a1.6 1.6 0 0 1 2.7-1.7L8 14"/></svg>
+          <span>平移</span>
+        </button>
+        <button class="tool" data-tool="select" title="选择 / 移动 / 旋转 (V)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l6.5 17 2.3-6.2 6.2-2.3z"/></svg>
+          <span>选择</span>
+        </button>
+        <button class="tool active" data-tool="pen" title="画笔 (P)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.6 7.6"/></svg>
+          <span>画笔</span>
+        </button>
+        <button class="tool" data-tool="highlighter" title="荧光笔 (Y)，半透明宽笔迹">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l8-8 4 4-8 8H4z"/><path d="M14 9l3-3 4 4-3 3z"/><path d="M3 21h18"/></svg>
+          <span>荧光笔</span>
+        </button>
+        <button class="tool" data-tool="rect" title="矩形 (R)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/></svg>
+          <span>矩形</span>
+        </button>
+        <button class="tool" data-tool="roundRect" title="圆角矩形 (D)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="5"/></svg>
+          <span>圆角矩形</span>
+        </button>
+        <button class="tool" data-tool="ellipse" title="圆形 / 椭圆 (O)，按住 Shift 画正圆">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="7"/></svg>
+          <span>圆形</span>
+        </button>
+        <button class="tool" data-tool="line" title="直线 (L)，按住 Shift 吸附 45°">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg>
+          <span>直线</span>
+        </button>
+        <button class="tool" data-tool="arrow" title="箭头 (A)，选中后可拖拽两端控制点">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18L18 6"/><path d="M18 6h-7"/><path d="M18 6v7"/></svg>
+          <span>箭头</span>
+        </button>
+        <button class="tool" data-tool="curve" title="曲线 (C)，点击添加节点，双击/右键结束，选中后可拖拽控制点">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17C7 5 17 20 21 7" fill="none"/><circle cx="3" cy="17" r="1.6"/><circle cx="21" cy="7" r="1.6"/></svg>
+          <span>曲线</span>
+        </button>
+        <button class="tool" data-tool="text" title="文字 (T)，双击已有文字可编辑">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V4h16v3"/><path d="M12 4v16"/><path d="M9 20h6"/></svg>
+          <span>文字</span>
+        </button>
+      </div>
+
+      <i class="tool-sep"></i>
+
+      <div class="setting-block color-block">
+        <div class="setting-title">颜色</div>
+        <div class="color-row">
+          <div class="swatches" id="colorSwatches">
+            <button class="swatch active" data-color="#e63946" style="--sw:#e63946" title="红"></button>
+            <button class="swatch" data-color="#f59f0b" style="--sw:#f59f0b" title="橙"></button>
+            <button class="swatch" data-color="#2f9e44" style="--sw:#2f9e44" title="绿"></button>
+            <button class="swatch" data-color="#2f6df6" style="--sw:#2f6df6" title="蓝"></button>
+            <button class="swatch" data-color="#7048e8" style="--sw:#7048e8" title="紫"></button>
+            <button class="swatch" data-color="#111827" style="--sw:#111827" title="黑"></button>
+            <button class="swatch" data-color="#ffffff" style="--sw:#ffffff" title="白"></button>
+          </div>
+          <label class="custom-color" title="自定义颜色（取色器）">
+            <input type="color" id="colorPicker" value="#e63946">
+          </label>
+        </div>
+      </div>
+
+      <i class="tool-sep"></i>
+
+      <div class="setting-block range-block" id="widthBlock">
+        <div class="setting-title">粗细 <span class="val" id="widthVal">5 px</span></div>
+        <input type="range" id="widthRange" min="1" max="30" step="1" value="5">
+      </div>
+
+      <div class="setting-block range-block font-block" id="fontBlock" style="display:none">
+        <div class="setting-title">文字 <span class="val" id="fontVal">26 px</span></div>
+        <div class="font-controls">
+          <select id="fontSelect" class="font-select" title="字体"></select>
+          <input type="range" id="fontRange" min="8" max="200" step="1" value="26">
+        </div>
+      </div>
+
+      <i class="tool-sep"></i>
+
+      <button class="tool settings-tool" id="btnSettings" title="更多设置：压感 / 线型 / 透明度 / 圆角 / 撤销重做">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2 2-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5v.2h-2.8v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1-2-2 .1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H5v-2.8h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1 2-2 .1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5V5h2.8v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1 2 2-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1h.2v2.8h-.2a1.7 1.7 0 0 0-1.4 1z"/></svg>
+        <span>设置</span>
+      </button>
+
+      <div class="hint" id="toolHint">选择工具后直接在画布上绘制，无需导入图片。</div>
+    </div>
+
+    <div class="settings-popover" id="settingsPopover">
+      <div class="sp-head">
+        <div class="setting-title">绘图设置</div>
+        <button class="sp-close" id="btnCloseSettings" title="关闭">×</button>
+      </div>
+
+      <div class="sp-section">
+        <div class="sp-label">压感笔 / 触摸压力</div>
+        <label class="switch-row">
+          <input type="checkbox" id="pressureToggle" checked>
+          <span class="switch"></span>
+          <span>随压力改变画笔粗细</span>
+        </label>
+        <div class="sp-row">
+          <span>影响强度</span>
+          <input type="range" id="pressureRange" min="0" max="100" step="5" value="70">
+          <span class="val" id="pressureVal">70%</span>
+        </div>
+      </div>
+
+      <div class="sp-section">
+        <div class="sp-label">线型</div>
+        <div class="seg" id="lineStyleGroup">
+          <button data-line="solid" class="active">实线</button>
+          <button data-line="dash">虚线</button>
+          <button data-line="dot">点线</button>
+        </div>
+        <div class="sp-row">
+          <span>透明度</span>
+          <input type="range" id="alphaRange" min="10" max="100" step="5" value="100">
+          <span class="val" id="alphaVal">100%</span>
+        </div>
+        <div class="sp-row">
+          <span>圆角</span>
+          <input type="range" id="cornerRange" min="0" max="60" step="1" value="12">
+          <span class="val" id="cornerVal">12 px</span>
+        </div>
+      </div>
+
+      <div class="sp-section">
+        <div class="sp-label">图片布局辅助</div>
+        <label class="switch-row">
+          <input type="checkbox" id="snapToggle" checked>
+          <span class="switch"></span>
+          <span>拖动 / 缩放图片时吸附对齐</span>
+        </label>
+        <div class="popover-foot" style="margin-top:6px;padding-top:6px">吸附到其它图片的边缘、中心线或相同间距，容差约 8 屏幕像素。</div>
+      </div>
+
+      <div class="sp-section">
+        <div class="sp-label">历史操作</div>
+        <div class="sp-actions">
+          <button class="btn" id="settingsUndo">↶ 撤销</button>
+          <button class="btn" id="settingsRedo">↷ 重做</button>
+        </div>
+      </div>
+      <div class="popover-foot">设置会自动记住并在切换工具 / 重新打开时恢复；应用于之后创建的标注，已有标注在选中后可重新设置样式。</div>
+    </div>
+
+    <section class="stage" id="stage">
+      <canvas id="canvas"></canvas>
+
+      <div class="empty-state" id="emptyState">
+        <div class="empty-card">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
+          </div>
+          <h2>空白白板，直接开始标注</h2>
+          <p>选择 <b>画笔 / 矩形 / 圆形 / 文字</b> 工具，在画布上点击或拖动即可创建标注，无需导入图片</p>
+          <div class="empty-keys">
+            <span><kbd>滚轮</kbd> 缩放视口</span>
+            <span><kbd>空格</kbd> + 拖动 平移</span>
+            <span><kbd>手型工具</kbd> 拖动平移</span>
+            <span><kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴图片</span>
+          </div>
+          <p class="hint">画布为无限工作区，标注不会被边界裁剪；也可以把图片拖进来作为底图</p>
+        </div>
+      </div>
+
+      <textarea id="textEditor" class="text-editor" spellcheck="false" placeholder="输入文字，Enter 确认"></textarea>
+
+      <div class="minimap" id="minimapPanel">
+        <div class="mm-head" id="mmHead" title="拖动标题栏可移动面板">
+          <span class="mm-title">全画布缩略图</span>
+          <span class="mm-tools">
+            <button id="mmZoomOut" title="缩小面板">−</button>
+            <button id="mmZoomIn" title="放大面板">＋</button>
+            <button id="mmClose" title="关闭缩略图">×</button>
+          </span>
+        </div>
+        <div class="mm-body"><canvas id="minimapCanvas" title="点击或拖动高亮框可快速定位视口"></canvas></div>
+        <div class="mm-foot" id="mmFoot">蓝色框为当前视窗范围</div>
+      </div>
+
+      <button class="floating-btn exit-full" id="btnExitFull" title="退出全屏 (Esc)">退出全屏</button>
+
+      <div class="zoom-bar">
+        <button id="zoomOut" title="缩小">−</button>
+        <button id="zoomFit" class="zoom-fit" title="适应内容">适应</button>
+        <span id="zoomLabel">100%</span>
+        <button id="zoomIn" title="放大">+</button>
+      </div>
+    </section>
+
+    <aside class="sidepanel" id="historyPanel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">历史备份</div>
+          <div class="panel-sub" id="historyCount">0 份备份</div>
+        </div>
+        <button class="btn icon" id="btnCloseHistory" title="关闭">×</button>
+      </div>
+      <button class="btn primary block" id="btnBackupNow">保存当前为备份</button>
+      <div class="backup-list" id="historyList"></div>
+      <div class="panel-foot">备份保存在当前浏览器中，最多保留 10 份。</div>
+    </aside>
+  </div>
+
+  <footer class="statusbar">
+    <span class="status-item"><b id="statusTool">画笔</b></span>
+    <span class="status-item">缩放 <b id="statusZoom">100%</b></span>
+    <span class="status-item">图片 <b id="statusImage">—</b></span>
+    <span class="status-item">标注 <b id="statusShapes">0</b></span>
+    <span class="status-item">输入 <b id="statusInput">鼠标</b> <b id="statusPressure">—</b></span>
+    <span class="status-item grow" id="statusCursor"></span>
+    <span class="status-item save" id="saveStatus">尚未保存</span>
+  </footer>
+</div>
+
+<input type="file" id="fileInput" accept="image/*" multiple hidden>
+<div class="context-menu" id="contextMenu">
+  <button data-act="restore">恢复旋转和大小</button>
+  <button data-act="front">图层置顶</button>
+  <button data-act="back">图层置底</button>
+  <div class="ctx-sep"></div>
+  <button data-act="delete" class="danger">删除图片</button>
+</div>
+<div class="toast-host" id="toastHost"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
